@@ -1,4 +1,4 @@
-module lang::go::example::ChannelBased
+module lang::go::analysis::ChannelBased
 
 import lang::go::ast::AbstractSyntax;
 import lang::go::ast::System;
@@ -26,6 +26,9 @@ alias ContextTypes = rel[loc contextLocation, Expr contextType];
 
 alias ContextCalls = rel[loc callLocation, Expr contextCall];
 
+alias ContextDoneReceives = rel[loc receiveLocation, Expr contextExpression];
+
+alias ContextSelectDoneReceives = rel[loc selectLocation, loc receiveLocation, Expr contextExpression];
 
 
 public ContextTypes findContextTypes(System pt) {
@@ -67,6 +70,33 @@ public ContextCalls findContextWithDeadlineCalls(System pt) {
 }
 
 
+
+
+public ContextDoneReceives findContextDoneReceives(System pt) {
+    return {
+        <receive.at, unsetRec(contextExpression)>
+        | /receive:unaryExpr(
+            callExpr(
+                selectorExpr( Expr contextExpression, "Done"), [], _ ), arrow() ) := pt };
+}
+
+
+
+
+//Move to detecting done() inside selects
+
+public ContextSelectDoneReceives findContextSelectDoneReceives(System pt) {
+    return {
+        <selection.at, receive.at, unsetRec(contextExpression)>
+        | /selection:selectStmt(_) := pt,
+          /receive:unaryExpr(
+            callExpr(
+                selectorExpr(Expr contextExpression, "Done"), [], _ ), arrow() ) := selection
+    };
+}
+
+
+
 // Groups the detected context feature locations and AST expressions into one result.
 public data ContextFeatureSummary = contextFeatureSummary(
     ContextTypes contextTypes,
@@ -74,7 +104,9 @@ public data ContextFeatureSummary = contextFeatureSummary(
     ContextCalls todoCalls,
     ContextCalls withCancelCalls,
     ContextCalls withTimeoutCalls,
-    ContextCalls withDeadlineCalls
+    ContextCalls withDeadlineCalls,
+    ContextDoneReceives doneReceives,
+    ContextSelectDoneReceives selectDoneReceives
 
 );
 
@@ -86,7 +118,10 @@ public ContextFeatureSummary computeContextFeatureSummary(System pt) {
         findTODOContextCalls(pt),
         findContextWithCancelCalls(pt),
         findTimeoutContextCalls(pt),
-        findContextWithDeadlineCalls(pt)
+        findContextWithDeadlineCalls(pt),
+        findContextDoneReceives(pt),
+        findContextSelectDoneReceives(pt)
+
     );
 }
 
@@ -97,7 +132,9 @@ public data ContextFeatureCounts = contextFeatureCounts(
     int todoCalls,
     int withCancelCalls,
     int withTimeoutCalls,
-    int withDeadlineCalls
+    int withDeadlineCalls,
+    int doneReceiveCount,
+    int selectDoneReceiveCount
 
 );
 
@@ -108,9 +145,12 @@ public ContextFeatureCounts computeContextFeatureCounts(ContextFeatureSummary cs
         size(cs.todoCalls),
         size(cs.withCancelCalls),
         size(cs.withTimeoutCalls),
-        size(cs.withDeadlineCalls)
+        size(cs.withDeadlineCalls),
+        size(cs.doneReceives),
+        size(cs.selectDoneReceives)
     );
 
 
 }
+
 
